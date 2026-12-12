@@ -1,10 +1,7 @@
-# Build
-Open the Casiono.html in browser.
-
-the index.php file is just used for hosting on heroku
-
-
 # Casiono
+
+**[Play it live →](https://dada-tech.github.io/Casiono/)**
+
 Roulette Table Simulator for Red/Black, High/Low, anything with the ~48% probability to test the  strategies eg. Martingale Strategy
 
 Simple simulator over 1,10 or 100 bets.
@@ -30,5 +27,8 @@ how you will change your bet each win and or loss per spin.
 - ONLOSE = 2; when you bet 10 and lose, the next bet will be 20
 - ONWIN = 1; when you bet 10 and win, the next bet will be 10
 
-# Rand
-it uses system rand
+# Randomness
+Spins use the browser's built-in `Math.random()`.
+
+# Run locally
+Open `index.html` in a browser. No build step or server needed.
