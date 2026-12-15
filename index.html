@@ -14,13 +14,25 @@ Casiono 2.0: roulette strategy simulator
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css">
     <link rel="stylesheet" href="Casiono.css">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2322e07a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23062014' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23062014'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060d0b'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2322e07a' stroke-width='2.6'/%3E%3Cpath d='M16 11.6V20.4M11.6 16H20.4' stroke='%23f3bd6a' stroke-width='1.9' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%23ffd58f'/%3E%3Ccircle cx='23.07' cy='8.93' r='4.4' fill='%23060d0b'/%3E%3Ccircle cx='23.07' cy='8.93' r='3.2' fill='%23fff'/%3E%3C/svg%3E">
 </head>
 <body>
 
 <header class="topbar">
     <a class="brand" href="#" aria-label="Casiono home">
-        <span class="brand-mark" aria-hidden="true"></span>
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <defs>
+                <radialGradient id="turretGold" cx="38%" cy="32%" r="75%">
+                    <stop offset="0" stop-color="#fff1cf"/><stop offset=".4" stop-color="#f3bd6a"/><stop offset="1" stop-color="#c47f30"/>
+                </radialGradient>
+            </defs>
+            <circle class="orbit" cx="16" cy="16" r="11.5"/>
+            <g class="turret">
+                <path d="M16 12V20M12 16H20" stroke="url(#turretGold)" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="16" cy="16" r="2.1" fill="url(#turretGold)"/>
+            </g>
+            <circle class="electron" cx="24.13" cy="7.87" r="3.4"/>
+        </svg>
         <span>Casiono</span>
     </a>
     <nav class="topnav" aria-label="Panels">
@@ -29,6 +41,14 @@ Casiono 2.0: roulette strategy simulator
     </nav>
 </header>
 
+<button type="button" class="sound-btn" id="soundBtn" aria-pressed="false" aria-label="Sound off" title="Sound off (M)">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="spk" d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4z"/>
+        <g class="waves"><path d="M15 9.2a4 4 0 0 1 0 5.6"/><path d="M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/></g>
+        <g class="mute"><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></g>
+    </svg>
+    <span class="sound-key" id="soundKey" aria-hidden="true" hidden><kbd>M</kbd> to mute</span>
+</button>
 <main>
     <section class="rail" id="rail" aria-label="Roulette table">
         <div class="felt">
@@ -62,7 +82,7 @@ Casiono 2.0: roulette strategy simulator
                 <div class="busted" id="busted" role="alert" hidden>
                     <p id="bustedText">You're out.</p>
                     <div class="busted-actions">
-                        <button type="button" class="pill add" id="bustedAdd">Add money</button>
+                        <button type="button" class="pill add" id="bustedAdd">Buy chips</button>
                         <button type="button" class="pill" id="bustedReset">Reset</button>
                     </div>
                 </div>
@@ -71,12 +91,48 @@ Casiono 2.0: roulette strategy simulator
         </div>
     </section>
 
+    <div class="play">
+    <aside class="bank-col" aria-label="Your bank">
+        <section class="card bank" id="bank">
+            <div class="card-head">
+                <div>
+                    <h2>Your bank</h2>
+                    <p class="sub">Net worth <b id="netWorth">$22,000</b></p>
+                </div>
+            </div>
+
+            <div class="acct">
+                <div class="acct-top"><span>Chequing</span><b id="chequingAmt">$1,000</b></div>
+                <div class="acct-act">
+                    <div class="field money"><span>$</span><input id="buyAmt" inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="Amount of chips to buy from chequing"></div>
+                    <button type="button" class="pill add" id="buyBtn">Buy chips</button>
+                </div>
+            </div>
+            <div class="acct">
+                <div class="acct-top"><span>Emergency savings</span><b id="savingsAmt">$20,000</b></div>
+                <div class="acct-act">
+                    <div class="field money"><span>$</span><input id="moveAmt" inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="Amount to move from emergency savings to chequing"></div>
+                    <button type="button" class="pill" id="moveBtn">Move to chequing</button>
+                </div>
+            </div>
+            <p class="dock-msg" id="bankMsg" role="status"></p>
+        </section>
+
+        <section class="card cashout" aria-labelledby="cashTitle">
+            <h2 id="cashTitle">Winning?</h2>
+            <label class="dock-label" for="cashAmt">Cash out chips to chequing</label>
+            <div class="field money"><span>$</span><input id="cashAmt" inputmode="decimal" autocomplete="off" placeholder="Amount"></div>
+            <button type="button" class="cash-btn" id="cashBtn">Cash out</button>
+            <p class="dock-msg" id="cashMsg" role="status"></p>
+        </section>
+
+    </aside>
+    <div class="play-main">
     <form class="dock" id="dock" autocomplete="off">
         <div class="dock-row">
             <div class="bankroll">
                 <span class="dock-label">Bankroll</span>
                 <span class="bankroll-amt" id="bankroll">$1,000</span>
-                <button type="button" class="pill add" id="addMoney" title="Add money to your bankroll">+ $100</button>
             </div>
 
             <div class="chips" aria-label="Add chips to your bet">
@@ -90,7 +146,7 @@ Casiono 2.0: roulette strategy simulator
 
             <div class="betfield">
                 <label class="dock-label" for="bet">Bet</label>
-                <div class="field money"><span>$</span><input id="bet" inputmode="decimal" value="5" aria-describedby="msg"></div>
+                <div class="field money"><span>$</span><input id="bet" inputmode="decimal" autocomplete="off" value="5" aria-describedby="msg"></div>
                 <div class="mini">
                     <button type="button" class="pill" data-bet="half" title="Halve the bet">½</button>
                     <button type="button" class="pill" data-bet="double" title="Double the bet">2×</button>
@@ -110,7 +166,7 @@ Casiono 2.0: roulette strategy simulator
                     <option value="custom">Multiply by…</option>
                     <option value="stop">Stop spinning</option>
                 </select>
-                <div class="field mult" id="winMultWrap" hidden><span>×</span><input id="winMult" inputmode="decimal" value="1.5" aria-label="On win multiplier"></div>
+                <div class="field mult" id="winMultWrap" hidden><span>×</span><input id="winMult" inputmode="decimal" autocomplete="off" value="1.5" aria-label="On win multiplier"></div>
             </div>
             <div class="rule">
                 <label class="dock-label" for="onLoss">On loss</label>
@@ -122,7 +178,7 @@ Casiono 2.0: roulette strategy simulator
                     <option value="custom">Multiply by…</option>
                     <option value="stop">Stop spinning</option>
                 </select>
-                <div class="field mult" id="lossMultWrap" hidden><span>×</span><input id="lossMult" inputmode="decimal" value="3" aria-label="On loss multiplier"></div>
+                <div class="field mult" id="lossMultWrap" hidden><span>×</span><input id="lossMult" inputmode="decimal" autocomplete="off" value="3" aria-label="On loss multiplier"></div>
             </div>
 
             <div class="spins">
@@ -134,11 +190,11 @@ Casiono 2.0: roulette strategy simulator
                     <button type="button" data-n="100" role="radio">100</button>
                     <button type="button" data-n="1000" role="radio">1k</button>
                 </div>
-                <div class="field count"><input id="spinsN" inputmode="numeric" value="1" aria-label="Number of spins"></div>
+                <div class="field count"><input id="spinsN" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="1" aria-label="Number of spins"></div>
             </div>
 
             <div class="actions">
-                <button type="button" class="reset-btn" id="resetSession" title="Back to your starting bankroll with an empty history">Reset <kbd>R</kbd></button>
+                <button type="button" class="reset-btn" id="resetSession" title="Resets your bankroll, accounts, and history">Reset <kbd>R</kbd></button>
                 <button type="submit" class="spin-btn" id="spinBtn">Spin <kbd>Space</kbd></button>
             </div>
         </div>
@@ -150,18 +206,20 @@ Casiono 2.0: roulette strategy simulator
         <div class="stat"><span>Wins</span><b id="stWins">0</b></div>
         <div class="stat"><span>Losses</span><b id="stLosses">0</b></div>
         <div class="stat"><span>Win rate</span><b id="stRate">–</b></div>
-        <div class="stat" title="Winnings minus losses. Money you added doesn't count as winnings."><span>Net from betting</span><b id="stNet">$0</b></div>
-        <div class="stat"><span>Money added</span><b id="stAdded">$0</b></div>
+        <div class="stat" title="Winnings minus losses on the wheel. Chips you buy or cash out don't count."><span>Net from betting</span><b id="stNet">$0</b></div>
         <div class="stat"><span>Peak bankroll</span><b id="stPeak">$1,000</b></div>
         <div class="stat"><span>Lowest bankroll</span><b id="stLow">$1,000</b></div>
         <div class="stat"><span>Longest losing run</span><b id="stRun">0</b></div>
     </section>
+    </div>
+
+    </div>
 
     <section class="card" id="history">
         <div class="card-head">
             <div>
-                <h2>History</h2>
-                <p class="sub" id="histSub">Every spin and deposit this session.</p>
+                <h2>Spin history</h2>
+                <p class="sub" id="histSub">Every spin this session.</p>
             </div>
             <div class="card-actions">
                 <button type="button" class="pill" id="downloadCsv">Download CSV</button>
@@ -180,22 +238,37 @@ Casiono 2.0: roulette strategy simulator
         <button type="button" class="pill" id="closeSettings">Done</button>
     </div>
     <div class="group">
+        <span class="group-title" id="wheelLabel">Win probability</span>
+        <div class="wheel-opts" role="radiogroup" aria-labelledby="wheelLabel">
+            <label class="wheel-opt"><input type="radio" name="wheel" value="american"><span class="wo-name">American</span><span class="wo-pct">47.37%</span></label>
+            <label class="wheel-opt"><input type="radio" name="wheel" value="european"><span class="wo-name">European</span><span class="wo-pct">48.65%</span></label>
+            <label class="wheel-opt"><input type="radio" name="wheel" value="french"><span class="wo-name">French</span><span class="wo-pct">48.65%</span></label>
+        </div>
+        <p class="hint wheel-why" id="wheelWhy"></p>
+    </div>
+    <div class="group">
         <label for="tableMin">Casino min bet</label>
-        <div class="field money"><span>$</span><input id="tableMin" inputmode="decimal"></div>
+        <div class="field money"><span>$</span><input id="tableMin" inputmode="decimal" autocomplete="off"></div>
         <label for="tableMax">Casino max bet</label>
-        <div class="field money"><span>$</span><input id="tableMax" inputmode="decimal"></div>
+        <div class="field money"><span>$</span><input id="tableMax" inputmode="decimal" autocomplete="off"></div>
         <p class="hint">Most Las Vegas roulette tables run $5 to $5,000 on red/black. Every bet, including the ones your strategy makes, stays inside these limits.</p>
     </div>
     <div class="group">
         <label for="startCash">Starting bankroll</label>
-        <div class="field money"><span>$</span><input id="startCash" inputmode="decimal"></div>
-        <label for="addAmt">Add money amount</label>
-        <div class="field money"><span>$</span><input id="addAmt" inputmode="decimal"></div>
-        <p class="hint">Reset puts your bankroll back to this amount.</p>
+        <div class="field money"><span>$</span><input id="startCash" inputmode="decimal" autocomplete="off"></div>
+        <label for="startChequing">Starting chequing</label>
+        <div class="field money"><span>$</span><input id="startChequing" inputmode="decimal" autocomplete="off"></div>
+        <label for="startSavings">Starting emergency savings</label>
+        <div class="field money"><span>$</span><input id="startSavings" inputmode="decimal" autocomplete="off"></div>
+        <p class="hint">Reset puts your bankroll and accounts back to these amounts.</p>
     </div>
     <div class="group">
         <label class="toggle"><input type="checkbox" id="animate"> <span>Animate the wheel</span></label>
-        <p class="hint">Turn off to run big batches instantly. Space spins, R resets, ← and → pick red or black.</p>
+        <p class="hint">Turn off to run big batches instantly. Space spins, R resets, M mutes, ← and → pick red or black.</p>
+    </div>
+    <div class="sheet-foot">
+        <button type="button" class="pill" id="restoreDefaults">Restore defaults</button>
+        <p class="hint">American wheel, $5 min, $5,000 max, $1,000 bankroll, $1,000 chequing, $20,000 emergency savings, animation on.</p>
     </div>
     <p class="dock-msg" id="settingsMsg" role="status"></p>
 </aside>

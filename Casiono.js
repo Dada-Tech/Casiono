@@ -10,10 +10,11 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
     var KEY = 'casiono-v2';
     var HISTORY_KEEP = 20000; // rows kept between visits
     var MAX_SPINS = 100000;   // per click
-    var STEP = 360 / E.POCKETS.length;
+    var STEP = 360 / E.POCKETS.length; // degrees per pocket; set again when the wheel type changes
     var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    var DEFAULT_SETTINGS = { min: 500, max: 500000, start: 100000, add: 10000, animate: true };
+    // Amounts in cents. start = chips on the table; chequing and savings = the bank accounts behind them.
+    var DEFAULT_SETTINGS = { min: 500, max: 500000, start: 100000, chequing: 100000, savings: 2000000, wheel: 'american', animate: true };
 
     // ---------- money ----------
     function fmt(c, signed) {
@@ -37,6 +38,46 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         if (!/^\d*\.?\d+$/.test(s) && !/^\d+\.$/.test(s)) return NaN;
         return Math.round(parseFloat(s) * mult * 100);
     }
+    function cleanNumber(v, decimals) {
+        v = String(v);
+        // whole numbers only: a pasted "4.99" becomes "4", not "499"
+        if (!decimals && v.indexOf('.') !== -1) v = v.slice(0, v.indexOf('.'));
+        v = v.replace(decimals ? /[^\d.]/g : /\D/g, '');
+        if (decimals) {
+            var i = v.indexOf('.');
+            if (i !== -1) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, '').slice(0, decimals);
+        }
+        return v;
+    }
+    // onDot: for whole-number fields, called when someone types a decimal point (which is refused)
+    function numericOnly(input, decimals, onDot) {
+        if (!decimals) {
+            // Typing "4.99" gives 4: the dot is refused, and so are the cents digits typed right after it.
+            var cents = false;
+            input.addEventListener('beforeinput', function (e) {
+                if (e.inputType === 'insertText' && e.data === '.') {
+                    e.preventDefault(); cents = true;
+                    if (onDot) onDot();
+                } else if (e.data && e.data.indexOf('.') !== -1) {
+                    // several characters at once (paste, autofill): let it in; cleanNumber cuts it at the dot
+                    cents = false;
+                    if (onDot) onDot();
+                } else if (cents && e.inputType === 'insertText' && /^\d+$/.test(e.data || '')) {
+                    e.preventDefault();
+                } else cents = false;
+            });
+            input.addEventListener('blur', function () { cents = false; });
+        }
+        input.addEventListener('input', function () {
+            var v = input.value, c = cleanNumber(v, decimals);
+            if (c === v) return;
+            var pos = input.selectionStart, keep = cleanNumber(v.slice(0, pos), decimals).length;
+            input.value = c;
+            try { input.setSelectionRange(keep, keep); } catch (e) {}
+        });
+    }
+    // A bet the table will take: whole dollars, inside the min and max.
+    function tableBet(c) { return E.clamp(Math.round(c / 100) * 100, { min: S.settings.min, max: S.settings.max }); }
     function dollarsField(c) { return (c / 100).toFixed(c % 100 ? 2 : 0); }
 
     // ---------- state ----------
@@ -45,22 +86,41 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         return {
             settings: st, pick: 'red', onWin: 'min', onLoss: '2', winMult: 1.5, lossMult: 3, spinsN: 1,
             state: { bankroll: st.start, bet: st.min, spin: 0 },
+            bank: { chequing: st.chequing, savings: st.savings },
             history: [], wheelAngle: 0, lastIndex: null
         };
     }
     function load() {
         try {
             var s = JSON.parse(localStorage.getItem(KEY));
+            if (s && s.state && s.settings) migrate(s);
             if (s && s.state && s.settings && validSave(s)) return s;
         } catch (e) { /* fall through */ }
         return null;
+    }
+    // Saves from before the bank existed: give them the default accounts and drop the old "add money" rows.
+    function migrate(s) {
+        var st = s.settings;
+        if (!E.WHEELS[st.wheel]) st.wheel = 'american';
+        if (st.chequing === undefined) st.chequing = DEFAULT_SETTINGS.chequing;
+        if (st.savings === undefined) st.savings = DEFAULT_SETTINGS.savings;
+        delete st.add;
+        // bets are whole dollars now
+        if (typeof st.min === 'number') st.min = Math.max(100, Math.ceil(st.min / 100) * 100);
+        if (typeof st.max === 'number') st.max = Math.max(st.min, Math.floor(st.max / 100) * 100);
+        if (s.state && typeof s.state.bet === 'number') s.state.bet = Math.max(100, Math.round(s.state.bet / 100) * 100);
+        if (!s.bank) s.bank = { chequing: st.chequing, savings: st.savings };
+        delete s.ledger; // bank history was removed
+        if (Array.isArray(s.history)) s.history = s.history.filter(function (r) { return r.type !== 'deposit'; });
     }
     // A saved session is only used if every amount in it is sane; otherwise start fresh.
     function validSave(s) {
         var cents = function (v, allowZero) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && (allowZero ? v >= 0 : v > 0); };
         var st = s.settings;
         if (!cents(s.state.bankroll, true) || !cents(s.state.bet) || !cents(st.min) || !cents(st.max) ||
-            !cents(st.start) || !cents(st.add) || st.min > st.max || !Array.isArray(s.history)) return false;
+            !cents(st.start) || !cents(st.chequing, true) || !cents(st.savings, true) || st.min > st.max ||
+            !cents(s.bank.chequing, true) || !cents(s.bank.savings, true) ||
+            !Array.isArray(s.history)) return false;
         return s.history.every(function (r) { return cents(r.bankroll, true); });
     }
     function save() {
@@ -77,6 +137,8 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         return [(r * Math.sin(a)).toFixed(2), (-r * Math.cos(a)).toFixed(2)];
     }
     function buildWheel() {
+        var pockets = E.wheel(S.settings.wheel).pockets;
+        STEP = 360 / pockets.length;
         var fill = { red: '#c8202f', black: '#15191a', green: '#128a4a' };
         var parts = [
             '<svg viewBox="-200 -200 400 400" xmlns="http://www.w3.org/2000/svg">',
@@ -89,7 +151,7 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
             '<circle r="186" fill="#1a0e06"/>',
             '<circle r="170" fill="#2a170a" stroke="#00000088" stroke-width="2"/>'
         ];
-        E.POCKETS.forEach(function (p, i) {
+        pockets.forEach(function (p, i) {
             var a0 = (i - 0.5) * STEP, a1 = (i + 0.5) * STEP;
             var o0 = polar(166, a0), o1 = polar(166, a1), n1 = polar(118, a1), n0 = polar(118, a0);
             parts.push('<path d="M' + o0 + ' A166 166 0 0 1 ' + o1 + ' L' + n1 + ' A118 118 0 0 0 ' + n0 + ' Z" fill="' +
@@ -159,6 +221,122 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         });
     }
 
+    // ---------- sound (generated with Web Audio; no files) ----------
+    var soundOn = false, actx = null, noiseBuf = null;
+    // Every visit starts muted, whatever you chose last time, so the page never makes sound you didn't just ask for.
+    // (Older versions saved the choice; clear it.)
+    try { localStorage.removeItem('casiono-sound'); } catch (e) {}
+    function audio() {
+        if (!actx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            actx = new AC();
+            noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+            var d = noiseBuf.getChannelData(0);
+            for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+        if (actx.state === 'suspended') actx.resume();
+        return actx;
+    }
+    // A short filtered noise burst: a ball click on a fret.
+    function click(at, freq, vol, len) {
+        var c = actx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = noiseBuf;
+        f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 6;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(vol, at + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        src.connect(f).connect(g).connect(c.destination);
+        src.start(at, Math.random() * 0.5, len + 0.02);
+    }
+    function tone(at, freq, vol, len, type, endFreq) {
+        var c = actx, o = c.createOscillator(), g = c.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(freq, at);
+        if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, at + len);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+        o.connect(g).connect(c.destination);
+        o.start(at); o.stop(at + len + 0.05);
+    }
+    // One spin's worth of sound, however many spins the run covers: the ball rolling, then
+    // clicking across the frets ever more slowly as it drops in, then landing.
+    function spinSound(ms) {
+        if (!soundOn || !audio()) return;
+        var t0 = actx.currentTime + 0.03, dur = ms / 1000;
+        if (dur > 0) {
+            // rolling: quiet low rumble while the ball rides the track
+            var roll = actx.createBufferSource(), lp = actx.createBiquadFilter(), g = actx.createGain();
+            roll.buffer = noiseBuf; roll.loop = true;
+            lp.type = 'lowpass'; lp.frequency.value = 700;
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.15);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.6);
+            roll.connect(lp).connect(g).connect(actx.destination);
+            roll.start(t0); roll.stop(t0 + dur * 0.62);
+            // fret clicks, spreading out as the wheel slows
+            var t = dur * 0.5, gap = 0.045;
+            while (t < dur * 0.93) {
+                click(t0 + t, 2600 + Math.random() * 900, 0.12 + Math.random() * 0.05, 0.03);
+                t += gap; gap *= 1.11;
+            }
+        }
+        click(t0 + dur, 1500, 0.22, 0.06);        // the ball drops into its pocket
+        click(t0 + dur + 0.07, 1800, 0.08, 0.04);  // and settles
+    }
+    function resultSound(won) {
+        if (!soundOn || !audio()) return;
+        var t = actx.currentTime + 0.12;
+        if (won) { tone(t, 660, 0.09, 0.22, 'triangle'); tone(t + 0.11, 990, 0.08, 0.32, 'triangle'); }
+        else tone(t, 150, 0.12, 0.22, 'sine', 80);
+    }
+    // A chip landing on the stack: two quick clay clacks.
+    // Picking red or black: a playing card snapped down on the felt (a soft swish, then a light slap).
+    function cardSound() {
+        if (!soundOn || !audio()) return;
+        var c = actx, t = c.currentTime + 0.01;
+        var src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = noiseBuf;
+        f.type = 'bandpass'; f.Q.value = 1.2;
+        f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(1800, t + 0.06);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.08, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+        src.connect(f).connect(g).connect(c.destination);
+        src.start(t, Math.random() * 0.5, 0.09);
+        click(t + 0.055, 1100, 0.12, 0.035);
+    }
+    function chipSound() {
+        if (!soundOn || !audio()) return;
+        var t = actx.currentTime + 0.01;
+        click(t, 3200, 0.16, 0.025);
+        click(t + 0.045, 2700, 0.1, 0.03);
+    }
+    // Adding money: a cash-register "cha-ching" (drawer clunk, then a bright two-note bell).
+    function cashSound() {
+        if (!soundOn || !audio()) return;
+        var t = actx.currentTime + 0.01;
+        click(t, 900, 0.18, 0.05);
+        click(t + 0.03, 1400, 0.1, 0.04);
+        [[t + 0.09, 1568], [t + 0.2, 2093]].forEach(function (n) {
+            tone(n[0], n[1], 0.08, 0.5, 'triangle');
+            tone(n[0], n[1] * 2.76, 0.025, 0.25, 'sine'); // metallic overtone
+        });
+    }
+    function renderSound() {
+        var b = $('soundBtn');
+        b.setAttribute('aria-pressed', soundOn);
+        b.setAttribute('aria-label', soundOn ? 'Sound on' : 'Sound off');
+        b.title = soundOn ? 'Mute (M)' : 'Click to unmute';
+        $('soundKey').hidden = !soundOn; // the M hint only shows while sound is on, since M only mutes
+    }
+    function toggleSound() {
+        soundOn = !soundOn;
+        renderSound();
+        if (soundOn) audio(); // unlock audio on this click so the first spin isn't silent
+    }
+
     // ---------- inputs ----------
     function ruleFor(v, mult) {
         if (v === 'custom') return { kind: 'mult', mult: mult };
@@ -206,7 +384,7 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
 
         var res = E.run({ bankroll: S.state.bankroll, bet: clamped, spin: S.state.spin }, {
             pick: S.pick, limits: limits,
-            onWin: ruleFor(S.onWin, winMult), onLoss: ruleFor(S.onLoss, lossMult)
+            onWin: ruleFor(S.onWin, winMult), onLoss: ruleFor(S.onLoss, lossMult), wheel: S.settings.wheel
         }, n);
 
         if (res.stop && res.stop.reason === 'invalid') {
@@ -227,7 +405,9 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         say(note + (n > 1 ? 'Running ' + n.toLocaleString() + ' spins…' : 'No more bets…'));
         $('result').textContent = '';
 
+        spinSound(duration);
         animateTo(last.pocketIndex, duration).then(function () {
+            resultSound(last.result === 'win');
             var now = new Date().toISOString();
             res.rows.forEach(function (r) { r.type = 'spin'; r.time = now; });
             S.state = res.state;
@@ -262,27 +442,91 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         var color = last.color === 'green' ? 'green' : last.color;
         var won = last.result === 'win';
         $('result').innerHTML = '<span class="pocket-tag p-' + color + '">' + last.pocket + '</span> ' + color + '. ' +
-            '<span class="' + (won ? 'win' : 'loss') + '">' + (won ? 'You win ' + fmt(last.change) : 'You lose ' + fmt(-last.change)) + '</span>';
+            '<span class="' + (won ? 'win' : 'loss') + '">' + (won ? 'You win ' + fmt(last.change) : 'You lose ' + fmt(-last.change)) + '</span>' +
+            (last.partage ? ' <span class="partage">La Partage: half your bet came back.</span>' : '');
     }
 
-    // ---------- money in and out ----------
-    function addMoney() {
-        var amt = S.settings.add;
-        S.state.bankroll += amt;
-        var row = { type: 'deposit', time: new Date().toISOString(), change: amt, bankroll: S.state.bankroll };
-        S.history.push(row);
-        addRows([row]);
-        say('Added ' + fmt(amt) + ' to your bankroll.');
+    // ---------- the bank: savings -> chequing -> chips on the table, and back ----------
+    // Money is never created: it only moves between savings, chequing and the table.
+    function bankSay(text, warn) {
+        var m = $('bankMsg');
+        m.textContent = text || '';
+        m.className = 'dock-msg' + (warn ? ' warn' : '');
+    }
+    // Reads an amount field; anything empty, zero or over what's available is refused.
+    function readAmount(id, available, sourceName, talk) {
+        talk = talk || bankSay;
+        var input = $(id), c = parseMoney(input.value);
+        var bad = !(c > 0) || c > available;
+        input.parentNode.classList.toggle('error', bad);
+        input.setAttribute('aria-invalid', bad);
+        if (!bad) return c;
+        if (!(parseMoney(input.value) > 0)) talk('Enter an amount above $0.', true);
+        else if (!(available > 0)) talk('Your ' + sourceName + ' is empty.', true);
+        else talk('You only have ' + fmt(available) + ' in your ' + sourceName + '.', true);
+        return null;
+    }
+    function moveToChequing() {
+        if (busy) { bankSay('Wait for the wheel to stop.', true); return; }
+        var amt = readAmount('moveAmt', S.bank.savings, 'emergency savings');
+        if (amt === null) return;
+        // Only ask when this move empties your emergency savings.
+        if (amt === S.bank.savings && !confirm('That\'s the last of your funds 😭 Move anyway?')) return;
+        S.bank.savings -= amt;
+        S.bank.chequing += amt;
+        $('moveAmt').value = '';
+        bankSay('Moved ' + fmt(amt) + ' from emergency savings to chequing.');
         renderAll(); save();
+    }
+    function buyChips() {
+        if (busy) { bankSay('Wait for the wheel to stop.', true); return; }
+        var amt = readAmount('buyAmt', S.bank.chequing, 'chequing account');
+        if (amt === null) return;
+        S.bank.chequing -= amt;
+        S.state.bankroll += amt;
+        $('buyAmt').value = '';
+        bankSay('Bought ' + fmt(amt) + ' in chips.');
+        cashSound();
+        renderAll(); save();
+    }
+    function cashSay(text, warn) {
+        var m = $('cashMsg');
+        m.textContent = text || '';
+        m.className = 'dock-msg' + (warn ? ' warn' : '');
+    }
+    function cashOut() {
+        if (busy) { cashSay('Wait for the wheel to stop.', true); return; }
+        var amt = readAmount('cashAmt', S.state.bankroll, 'bankroll', cashSay);
+        if (amt === null) return;
+        S.state.bankroll -= amt;
+        S.bank.chequing += amt;
+        $('cashAmt').value = '';
+        cashSay('Cashed out ' + fmt(amt) + ' to chequing.');
+        cashSound();
+        renderAll(); save();
+    }
+    // The button on the "you're out" panel takes you to the right field: buy chips if chequing has money,
+    // otherwise move some from emergency savings. You pick the amount.
+    function bustedAction() {
+        var id = S.bank.chequing > 0 ? 'buyAmt' : S.bank.savings > 0 ? 'moveAmt' : null;
+        if (!id) return;
+        $(id).scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+        $(id).focus({ preventScroll: true });
+        bankSay(id === 'buyAmt' ? 'How much in chips?' : 'How much should move to chequing?');
     }
 
     function newSession() {
-        if (S.history.length && !confirm('Reset? This clears your history and sets your bankroll back to ' + fmt(S.settings.start) + '.')) return;
+        var changed = S.history.length || S.state.bankroll !== S.settings.start ||
+            S.bank.chequing !== S.settings.chequing || S.bank.savings !== S.settings.savings;
+        if (changed && !confirm('Reset? This resets your bankroll, accounts, and history.')) return;
         var keep = { pick: S.pick, onWin: S.onWin, onLoss: S.onLoss, winMult: S.winMult, lossMult: S.lossMult, spinsN: S.spinsN };
         S = Object.assign(fresh(S.settings), keep);
         if (table) table.clearData();
         $('result').textContent = 'Place a bet and spin.';
-        say('Reset. Your bankroll is back to ' + fmt(S.state.bankroll) + '.');
+        $('moveAmt').value = ''; $('buyAmt').value = ''; $('cashAmt').value = '';
+        ['moveAmt', 'buyAmt', 'cashAmt'].forEach(function (id) { $(id).parentNode.classList.remove('error'); });
+        bankSay(''); cashSay('');
+        say('Your bankroll and accounts have been reset.');
         syncInputs(); placeAtRest(); renderAll(); save();
     }
 
@@ -296,23 +540,18 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
 
     // ---------- rendering ----------
     function stats() {
-        var spins = 0, wins = 0, deposits = 0, run = 0, longest = 0;
-        var start = S.settings.start, peak = null, low = null;
+        var spins = 0, wins = 0, net = 0, run = 0, longest = 0;
+        var peak = null, low = null;
         // bankroll before the first row we still have
         var first = S.history[0];
         var bank = first ? first.bankroll - first.change : S.state.bankroll;
         peak = low = bank;
         S.history.forEach(function (r) {
-            if (r.type === 'deposit') { deposits += r.change; }
-            else {
-                spins++;
-                if (r.result === 'win') { wins++; run = 0; } else { run++; longest = Math.max(longest, run); }
-            }
+            spins++; net += r.change;
+            if (r.result === 'win') { wins++; run = 0; } else { run++; longest = Math.max(longest, run); }
             peak = Math.max(peak, r.bankroll); low = Math.min(low, r.bankroll);
         });
-        var startBank = first ? first.bankroll - first.change : start;
-        return { spins: spins, wins: wins, losses: spins - wins, deposits: deposits, longest: longest,
-                 net: S.state.bankroll - startBank - deposits, peak: peak, low: low };
+        return { spins: spins, wins: wins, losses: spins - wins, longest: longest, net: net, peak: peak, low: low };
     }
 
     function renderBet() {
@@ -357,9 +596,6 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
     function renderAll() {
         var bank = $('bankroll');
         bank.textContent = fmt(S.state.bankroll);
-        bank.classList.toggle('down', S.state.bankroll < S.settings.start);
-        $('addMoney').textContent = '+ ' + short(S.settings.add);
-        $('bustedAdd').textContent = 'Add ' + short(S.settings.add);
         $('plaqueMin').textContent = short(S.settings.min);
         $('plaqueMax').textContent = short(S.settings.max);
         renderBet();
@@ -375,27 +611,44 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         $('stPeak').textContent = fmt(st.peak);
         $('stLow').textContent = fmt(st.low);
         $('stRun').textContent = st.longest;
-        $('stAdded').textContent = fmt(st.deposits);
 
         // Out of money: the bankroll can't cover even the table minimum. Spinning is off until you add money.
         var busted = S.state.bankroll < S.settings.min;
         $('spinBtn').disabled = busy || busted;
         $('rail').classList.toggle('busted', busted);
         $('busted').hidden = !busted;
-        if (busted) $('bustedText').textContent = 'You\'re out. ' + fmt(S.state.bankroll) + ' is below the ' + fmt(S.settings.min) + ' table minimum.';
+        if (busted) {
+            var b = S.bank, bt = $('bustedAdd');
+            bt.hidden = !(b.chequing > 0 || b.savings > 0);
+            if (b.chequing > 0) {
+                $('bustedText').textContent = 'You\'re out. ' + fmt(S.state.bankroll) + ' is below the ' + fmt(S.settings.min) + ' table minimum.';
+                bt.textContent = 'Buy chips';
+            } else if (b.savings > 0) {
+                $('bustedText').textContent = 'You\'re out, and chequing is empty. Your emergency savings isn\'t.';
+                bt.textContent = 'Move from emergency savings';
+            } else {
+                $('bustedText').textContent = 'Emergency savings: $0. Chequing: $0. The house thanks you.';
+            }
+        }
+        renderBank();
 
-        var spinsOnly = S.history.filter(function (r) { return r.type === 'spin'; });
-        $('recent').innerHTML = spinsOnly.slice(-14).reverse().map(function (r) {
+        $('recent').innerHTML = S.history.slice(-14).reverse().map(function (r) {
             return '<li class="p-' + r.color + '" title="Spin ' + r.spin + '">' + r.pocket + '</li>';
         }).join('');
 
         var count = S.history.length;
-        $('histSub').textContent = count ? count.toLocaleString() + ' rows, newest first. Sort by any column or filter from the header.' : 'Every spin and deposit this session.';
+        $('histSub').textContent = count ? plural(count, 'spin') + ', newest first. Sort by any column or filter from the header.' : 'Every spin this session.';
         var wasHidden = $('historyTable').hidden;
         $('histEmpty').hidden = count > 0;
         $('historyTable').hidden = count === 0;
         // Tabulator can't measure a hidden table, so redraw it the moment it appears
         if (table && wasHidden && count > 0) table.redraw(true);
+    }
+
+    function renderBank() {
+        $('savingsAmt').textContent = fmt(S.bank.savings);
+        $('chequingAmt').textContent = fmt(S.bank.chequing);
+        $('netWorth').textContent = fmt(S.bank.savings + S.bank.chequing + S.state.bankroll);
     }
 
     function syncInputs() {
@@ -410,8 +663,10 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         $('tableMin').value = dollarsField(S.settings.min);
         $('tableMax').value = dollarsField(S.settings.max);
         $('startCash').value = dollarsField(S.settings.start);
-        $('addAmt').value = dollarsField(S.settings.add);
+        $('startChequing').value = dollarsField(S.settings.chequing);
+        $('startSavings').value = dollarsField(S.settings.savings);
         $('animate').checked = S.settings.animate;
+        renderWheelChoice();
     }
     function syncSeg() {
         document.querySelectorAll('.seg button').forEach(function (b) {
@@ -445,7 +700,6 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
             layout: 'fitColumns',
             placeholder: 'No rows match the filter.',
             initialSort: [{ column: 'seq', dir: 'desc' }],
-            rowFormatter: function (row) { row.getElement().classList.toggle('is-deposit', row.getData().type === 'deposit'); },
             columns: [
                 { title: '#', field: 'seq', sorter: 'number', visible: false, download: false },
                 { title: 'Spin', field: 'spin', sorter: 'number', width: 80, headerFilter: 'input', headerFilterPlaceholder: 'Find' },
@@ -455,22 +709,21 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
                     headerFilterFunc: function (h, v, row) { return !h || row.color === h; },
                     formatter: function (c) {
                         var d = c.getRow().getData();
-                        return d.type === 'deposit' ? '' : '<span class="pocket-tag p-' + d.color + '">' + esc(d.pocket) + '</span>';
+                        return '<span class="pocket-tag p-' + d.color + '">' + esc(d.pocket) + '</span>';
                     },
-                    accessorDownload: function (v, d) { return d.type === 'deposit' ? '' : v + ' ' + d.color; }
+                    accessorDownload: function (v, d) { return v + ' ' + d.color; }
                 },
                 { title: 'Bet on', field: 'pick', width: 90, formatter: function (c) { var v = c.getValue(); return v ? v[0].toUpperCase() + v.slice(1) : ''; } },
                 moneyCol('Bet', 'bet'),
                 {
                     title: 'Result', field: 'result', width: 110, headerFilter: 'list',
-                    headerFilterParams: { values: { '': 'Any', win: 'Win', loss: 'Loss', deposit: 'Deposit' } },
-                    headerFilterFunc: function (h, v, row) { return !h || (row.type === 'deposit' ? 'deposit' : row.result) === h; },
+                    headerFilterParams: { values: { '': 'Any', win: 'Win', loss: 'Loss' } },
+                    headerFilterFunc: function (h, v, row) { return !h || row.result === h; },
                     formatter: function (c) {
                         var d = c.getRow().getData();
-                        if (d.type === 'deposit') return '<span class="tag deposit">Deposit</span>';
-                        return '<span class="tag ' + d.result + '">' + (d.result === 'win' ? 'Win' : 'Loss') + '</span>';
+                        return '<span class="tag ' + d.result + '">' + (d.result === 'win' ? 'Win' : d.partage ? 'Half back' : 'Loss') + '</span>';
                     },
-                    accessorDownload: function (v, d) { return d.type === 'deposit' ? 'deposit' : v; }
+                    accessorDownload: function (v, d) { return d.partage ? 'loss (half back)' : v; }
                 },
                 moneyCol('Change', 'change', true),
                 moneyCol('Bankroll', 'bankroll'),
@@ -501,14 +754,14 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
     }
     function applySettings() {
         var vals = {}, bad = false;
-        [['tableMin', 'min'], ['tableMax', 'max'], ['startCash', 'start'], ['addAmt', 'add']].forEach(function (p) {
-            var c = parseMoney($(p[0]).value), ok = c > 0;
+        [['tableMin', 'min'], ['tableMax', 'max'], ['startCash', 'start'], ['startChequing', 'chequing', true], ['startSavings', 'savings', true]].forEach(function (p) {
+            var c = parseMoney($(p[0]).value), ok = p[2] ? c >= 0 : c > 0;
             $(p[0]).parentNode.classList.toggle('error', !ok);
             if (!ok) bad = true;
             vals[p[1]] = c;
         });
         var msg = $('settingsMsg');
-        if (bad) { msg.textContent = 'Every amount needs to be above $0.'; msg.className = 'dock-msg warn'; return false; }
+        if (bad) { msg.textContent = 'The bets and bankroll need to be above $0, and the accounts at $0 or more.'; msg.className = 'dock-msg warn'; return false; }
         if (vals.min > vals.max) {
             $('tableMin').parentNode.classList.add('error'); $('tableMax').parentNode.classList.add('error');
             msg.textContent = 'The min bet has to be at or below the max bet.'; msg.className = 'dock-msg warn';
@@ -518,6 +771,39 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         Object.assign(S.settings, vals, { animate: $('animate').checked });
         renderAll(); save();
         return true;
+    }
+
+    // Why each wheel wins as often as it does, shown under the choice in Table settings.
+    var WHEEL_WHY = {
+        american: '38 pockets: 18 red, 18 black and 2 green (0 and 00). Red or black wins 18 of every 38 spins, 47.37%. ' +
+            'The two green pockets are how the house wins: on average you lose 5.26% of everything you bet.',
+        european: '37 pockets: 18 red, 18 black and 1 green (0). Red or black wins 18 of every 37 spins, 48.65%. ' +
+            'With one green pocket instead of two, the house edge drops to 2.70%.',
+        french: 'The same 37-pocket wheel as European, so red or black still wins 48.65% of spins. ' +
+            'The difference is La Partage: when the ball lands on 0, you get half your bet back. That halves the house edge to 1.35%.'
+    };
+    function renderWheelChoice() {
+        var w = S.settings.wheel;
+        document.querySelectorAll('input[name="wheel"]').forEach(function (r) { r.checked = r.value === w; });
+        $('wheelWhy').textContent = WHEEL_WHY[w];
+    }
+    function setWheel(type) {
+        if (busy || !E.WHEELS[type] || type === S.settings.wheel) { renderWheelChoice(); return; }
+        S.settings.wheel = type;
+        S.lastIndex = null; S.wheelAngle = 0; // the old ball position belongs to the old wheel
+        buildWheel(); placeAtRest(); renderWheelChoice(); renderAll(); save();
+    }
+
+    function restoreDefaults() {
+        var wheelChanged = S.settings.wheel !== DEFAULT_SETTINGS.wheel;
+        Object.assign(S.settings, DEFAULT_SETTINGS);
+        if (wheelChanged) { S.lastIndex = null; S.wheelAngle = 0; buildWheel(); placeAtRest(); }
+        syncInputs();
+        document.querySelectorAll('#settings .field').forEach(function (f) { f.classList.remove('error'); });
+        renderAll(); save();
+        var msg = $('settingsMsg');
+        msg.textContent = 'Defaults restored. Reset (R) to start over with them.';
+        msg.className = 'dock-msg';
     }
 
     // ---------- wire up ----------
@@ -532,9 +818,28 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         requestAnimationFrame(placeAtRest);
         window.addEventListener('resize', function () { if (!busy) placeAtRest(); });
 
+        // Number-only fields: strip anything that isn't a digit (or one decimal point, 2 places) as it's typed or pasted.
+        // Registered before the fields' own input handlers so they always see a clean value.
+        // Chips are whole dollars, so every money field takes whole dollars only.
+        var WHOLE = 'Roulette chips are whole dollars, so amounts are too.';
+        numericOnly($('bet'), 0, function () { say(WHOLE, true); });
+        ['moveAmt', 'buyAmt'].forEach(function (id) { numericOnly($(id), 0, function () { bankSay(WHOLE, true); }); });
+        numericOnly($('cashAmt'), 0, function () { cashSay(WHOLE, true); });
+        ['tableMin', 'tableMax', 'startCash', 'startChequing', 'startSavings'].forEach(function (id) {
+            numericOnly($(id), 0, function () { $('settingsMsg').textContent = WHOLE; $('settingsMsg').className = 'dock-msg warn'; });
+        });
+        ['winMult', 'lossMult'].forEach(function (id) { numericOnly($(id), 3); });
+        numericOnly($('spinsN'), 0);
+
         $('dock').addEventListener('submit', function (e) { e.preventDefault(); spin(); });
-        $('addMoney').addEventListener('click', addMoney);
-        $('bustedAdd').addEventListener('click', addMoney);
+        $('moveBtn').addEventListener('click', function () { moveToChequing(false); });
+        $('buyBtn').addEventListener('click', function () { buyChips(false); });
+        $('cashBtn').addEventListener('click', cashOut);
+        [['moveAmt', 'moveBtn'], ['buyAmt', 'buyBtn'], ['cashAmt', 'cashBtn']].forEach(function (p) {
+            $(p[0]).addEventListener('input', function () { this.parentNode.classList.remove('error'); this.removeAttribute('aria-invalid'); });
+            $(p[0]).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $(p[1]).click(); } });
+        });
+        $('bustedAdd').addEventListener('click', bustedAction);
         $('bustedReset').addEventListener('click', newSession);
         $('resetSession').addEventListener('click', newSession);
         $('clearHistory').addEventListener('click', clearHistory);
@@ -547,12 +852,14 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
         $('plaque').addEventListener('click', openSettings);
 
         document.querySelectorAll('.box').forEach(function (b) {
-            b.addEventListener('click', function () { S.pick = b.dataset.pick; renderStack(); save(); });
+            b.addEventListener('click', function () { S.pick = b.dataset.pick; cardSound(); renderStack(); save(); });
         });
         document.querySelectorAll('.chips .chip').forEach(function (c) {
             c.addEventListener('click', function () {
-                var cur = parseMoney($('bet').value);
-                S.state.bet = (cur > 0 ? cur : 0) + parseInt(c.dataset.chip, 10);
+                var cur = parseMoney($('bet').value), want = (cur > 0 ? cur : 0) + parseInt(c.dataset.chip, 10);
+                S.state.bet = tableBet(want);
+                if (want > S.settings.max) say('The table max is ' + fmt(S.settings.max) + '.');
+                chipSound();
                 renderBet(); save();
             });
         });
@@ -561,7 +868,10 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
                 var cur = parseMoney($('bet').value);
                 if (!(cur > 0)) cur = S.settings.min;
                 var kind = b.dataset.bet;
-                S.state.bet = kind === 'min' ? S.settings.min : kind === 'half' ? Math.max(1, Math.floor(cur / 2)) : cur * 2;
+                var want = kind === 'min' ? S.settings.min : kind === 'half' ? Math.floor(cur / 200) * 100 : cur * 2;
+                S.state.bet = tableBet(want);
+                if (want > S.settings.max) say('The table max is ' + fmt(S.settings.max) + '.');
+                else if (want < S.settings.min) say('The table min is ' + fmt(S.settings.min) + '.');
                 renderBet(); save();
             });
         });
@@ -590,19 +900,27 @@ Casiono 2.0: UI. The roulette math lives in engine.js.
             this.parentNode.classList.remove('error');
         });
 
-        ['tableMin', 'tableMax', 'startCash', 'addAmt'].forEach(function (id) {
+        ['tableMin', 'tableMax', 'startCash', 'startChequing', 'startSavings'].forEach(function (id) {
             $(id).addEventListener('change', applySettings);
             $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); closeSettings(); } });
         });
         $('animate').addEventListener('change', applySettings);
+        $('restoreDefaults').addEventListener('click', restoreDefaults);
+        document.querySelectorAll('input[name="wheel"]').forEach(function (r) {
+            r.addEventListener('change', function () { if (r.checked) setWheel(r.value); });
+        });
+        $('soundBtn').addEventListener('click', toggleSound);
+        renderSound();
 
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && !$('settings').hidden) { closeSettings(); return; }
             var t = e.target, typing = /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(t.tagName);
             if (typing || e.metaKey || e.ctrlKey || e.altKey || !$('settings').hidden) return;
             if (e.code === 'Space') { e.preventDefault(); spin(); }
+            // M only mutes. Turning sound on takes a click, so a stray keypress never starts sound.
+            else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); if (soundOn) toggleSound(); }
             else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); if (!busy) newSession(); }
-            else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); S.pick = e.key === 'ArrowLeft' ? 'red' : 'black'; renderStack(); save(); }
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); S.pick = e.key === 'ArrowLeft' ? 'red' : 'black'; cardSound(); renderStack(); save(); }
         });
     }
 
