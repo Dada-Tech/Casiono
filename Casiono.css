@@ -211,7 +211,11 @@ main > * { min-width: 0; } /* let wide content (the history table) scroll inside
 .dock-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
 .bankroll { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 10px; }
 .bankroll .dock-label { grid-column: 1 / -1; }
-.bankroll-amt { font-size: 30px; font-weight: 800; letter-spacing: -.02em; color: var(--accent); line-height: 1; }
+.bankroll-amt {
+    font-size: 30px; font-weight: 800; letter-spacing: -.02em; color: var(--accent); line-height: 1;
+    /* Fixed-width digits and a reserved width, so a changing balance never pushes the bet field onto another line. */
+    font-variant-numeric: tabular-nums; min-width: 6.4ch; white-space: nowrap;
+}
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 2px; }
 .betfield { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: center; }
 .betfield .dock-label { grid-column: 1 / -1; }
