@@ -1,80 +1,208 @@
 <!doctype html>
 <!--
 David Dada
-Casino Simulator
+Casiono 2.0: roulette strategy simulator
 -->
 <html lang="en">
-
 <head>
-    <title>Casino Bet Simulator</title>
-    <script src="https://code.jquery.com/jquery-1.10.2.js"></script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Casiono: Roulette Strategy Simulator</title>
+    <meta name="description" content="Test roulette betting strategies like Martingale on an American wheel. Set table limits, run thousands of spins and download the history.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css">
     <link rel="stylesheet" href="Casiono.css">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2322e07a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23062014' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23062014'/%3E%3C/svg%3E">
 </head>
-
 <body>
-<figure id='panelWheel'>
-    <img title='click me to spin!' alt="spin wheel" src='Resources/wheel1.png'/>
-</figure>
 
-<div id='panelOptions'>
-    <form id='formOptions'>
+<header class="topbar">
+    <a class="brand" href="#" aria-label="Casiono home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Casiono</span>
+    </a>
+    <nav class="topnav" aria-label="Panels">
+        <a class="navbtn" href="#history">History</a>
+        <button type="button" class="navbtn" id="openSettings">Table settings</button>
+    </nav>
+</header>
 
-        <div class='dropdown'>
-            <button class='dropbtn'>on win</button>
-            <div class='dropdown-content'>
-                <input type='radio' id='option-1win' name='onWinButton' value='0'>
-                <label for='option-1win'>stop</label>
-                <input type='radio' id='option-2win' name='onWinButton' value='0.5'>
-                <label for='option-2win'>50%</label>
-                <input type='radio' id='option-3win' name='onWinButton' value='1' checked>
-                <label for='option-3win'>100%</label>
-                <input type='radio' id='option-4win' name='onWinButton' value='2'>
-                <label for='option-4win'>200%</label>
+<main>
+    <section class="rail" id="rail" aria-label="Roulette table">
+        <div class="felt">
+            <div class="wheel-wrap">
+                <div class="wheel" id="wheel" aria-hidden="true"></div>
+                <div class="ball-layer" id="ballLayer" aria-hidden="true"><div class="ball" id="ball"></div></div>
+                <div class="pointer" aria-hidden="true"></div>
+            </div>
+
+            <div class="board">
+                <p class="felt-print">Even money pays 1 to 1</p>
+                <div class="plaque" id="plaque" title="Change in Table settings">
+                    <span>Min <b id="plaqueMin">$5</b></span>
+                    <span>Max <b id="plaqueMax">$5k</b></span>
+                </div>
+
+                <div class="boxes" role="radiogroup" aria-label="Bet on">
+                    <button type="button" class="box" data-pick="red" role="radio" aria-checked="true">
+                        <span class="diamond red" aria-hidden="true"></span>
+                        <span class="box-label">Red</span>
+                        <span class="stack" aria-hidden="true"></span>
+                    </button>
+                    <button type="button" class="box" data-pick="black" role="radio" aria-checked="false">
+                        <span class="diamond black" aria-hidden="true"></span>
+                        <span class="box-label">Black</span>
+                        <span class="stack" aria-hidden="true"></span>
+                    </button>
+                </div>
+
+                <div class="result" id="result" aria-live="polite">Place a bet and spin.</div>
+                <div class="busted" id="busted" role="alert" hidden>
+                    <p id="bustedText">You're out.</p>
+                    <div class="busted-actions">
+                        <button type="button" class="pill add" id="bustedAdd">Add money</button>
+                        <button type="button" class="pill" id="bustedReset">Reset</button>
+                    </div>
+                </div>
+                <ol class="recent" id="recent" aria-label="Last results"></ol>
+            </div>
+        </div>
+    </section>
+
+    <form class="dock" id="dock" autocomplete="off">
+        <div class="dock-row">
+            <div class="bankroll">
+                <span class="dock-label">Bankroll</span>
+                <span class="bankroll-amt" id="bankroll">$1,000</span>
+                <button type="button" class="pill add" id="addMoney" title="Add money to your bankroll">+ $100</button>
+            </div>
+
+            <div class="chips" aria-label="Add chips to your bet">
+                <button type="button" class="chip c1" data-chip="100">$1</button>
+                <button type="button" class="chip c5" data-chip="500">$5</button>
+                <button type="button" class="chip c25" data-chip="2500">$25</button>
+                <button type="button" class="chip c100" data-chip="10000">$100</button>
+                <button type="button" class="chip c500" data-chip="50000">$500</button>
+                <button type="button" class="chip c1k" data-chip="100000">$1k</button>
+            </div>
+
+            <div class="betfield">
+                <label class="dock-label" for="bet">Bet</label>
+                <div class="field money"><span>$</span><input id="bet" inputmode="decimal" value="5" aria-describedby="msg"></div>
+                <div class="mini">
+                    <button type="button" class="pill" data-bet="half" title="Halve the bet">½</button>
+                    <button type="button" class="pill" data-bet="double" title="Double the bet">2×</button>
+                    <button type="button" class="pill" data-bet="min" title="Set to table minimum">Min</button>
+                </div>
             </div>
         </div>
 
-        <div class='dropdown'>
-            <button class='dropbtn'>on loss</button>
-            <div class='dropdown-content'>
-                <input type='radio' id='option-1loss' name='onLoseButton' value='0'>
-                <label for='option-1loss'>stop</label>
-                <input type='radio' id='option-2loss' name='onLoseButton' value='0.5'>
-                <label for='option-2loss'>50%</label>
-                <input type='radio' id='option-3loss' name='onLoseButton' value='1' checked>
-                <label for='option-3loss'>100%</label>
-                <input type='radio' id='option-4loss' name='onLoseButton' value='2'>
-                <label for='option-4loss'>200%</label>
+        <div class="dock-row">
+            <div class="rule">
+                <label class="dock-label" for="onWin">On win</label>
+                <select id="onWin" class="field">
+                    <option value="same">Keep the same bet</option>
+                    <option value="min">Go back to table min</option>
+                    <option value="0.5">Halve the bet</option>
+                    <option value="2">Double the bet</option>
+                    <option value="custom">Multiply by…</option>
+                    <option value="stop">Stop spinning</option>
+                </select>
+                <div class="field mult" id="winMultWrap" hidden><span>×</span><input id="winMult" inputmode="decimal" value="1.5" aria-label="On win multiplier"></div>
+            </div>
+            <div class="rule">
+                <label class="dock-label" for="onLoss">On loss</label>
+                <select id="onLoss" class="field">
+                    <option value="same">Keep the same bet</option>
+                    <option value="min">Go back to table min</option>
+                    <option value="0.5">Halve the bet</option>
+                    <option value="2">Double the bet</option>
+                    <option value="custom">Multiply by…</option>
+                    <option value="stop">Stop spinning</option>
+                </select>
+                <div class="field mult" id="lossMultWrap" hidden><span>×</span><input id="lossMult" inputmode="decimal" value="3" aria-label="On loss multiplier"></div>
+            </div>
+
+            <div class="spins">
+                <span class="dock-label" id="spinsLabel">Spins</span>
+                <div class="seg" role="radiogroup" aria-labelledby="spinsLabel">
+                    <button type="button" data-n="1" role="radio">1</button>
+                    <button type="button" data-n="10" role="radio">10</button>
+                    <button type="button" data-n="50" role="radio">50</button>
+                    <button type="button" data-n="100" role="radio">100</button>
+                    <button type="button" data-n="1000" role="radio">1k</button>
+                </div>
+                <div class="field count"><input id="spinsN" inputmode="numeric" value="1" aria-label="Number of spins"></div>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="reset-btn" id="resetSession" title="Back to your starting bankroll with an empty history">Reset <kbd>R</kbd></button>
+                <button type="submit" class="spin-btn" id="spinBtn">Spin <kbd>Space</kbd></button>
             </div>
         </div>
-
-        <input type='button' id='resetButton' class='dropbtn' value='reset'/>
-
-        <div class='radio-group'>
-            <input type='radio' id='option-one' name='loopSelector' value='1' checked>
-            <label for='option-one'>1x</label>
-            <input type='radio' id='option-two' name='loopSelector' value='10'>
-            <label for='option-two'>10x</label>
-            <input type='radio' id='option-three' name='loopSelector' value='50'>
-            <label for='option-three'>50x</label>
-        </div>
-
-        <input class='fine' id='betAmount' name='betAmount' type='text' value='0' placeholder='Bet Amount:'>
-
+        <p class="dock-msg" id="msg" role="status"></p>
     </form>
-</div>
 
+    <section class="stats" aria-label="Session stats">
+        <div class="stat"><span>Spins</span><b id="stSpins">0</b></div>
+        <div class="stat"><span>Wins</span><b id="stWins">0</b></div>
+        <div class="stat"><span>Losses</span><b id="stLosses">0</b></div>
+        <div class="stat"><span>Win rate</span><b id="stRate">–</b></div>
+        <div class="stat" title="Winnings minus losses. Money you added doesn't count as winnings."><span>Net from betting</span><b id="stNet">$0</b></div>
+        <div class="stat"><span>Money added</span><b id="stAdded">$0</b></div>
+        <div class="stat"><span>Peak bankroll</span><b id="stPeak">$1,000</b></div>
+        <div class="stat"><span>Lowest bankroll</span><b id="stLow">$1,000</b></div>
+        <div class="stat"><span>Longest losing run</span><b id="stRun">0</b></div>
+    </section>
 
-<div id='panelDisplay'>
-    <div id='currentCash'>$<span id='cash'>0</span></div>
-    <figure id='moneybag'>
-        <img title='click me to add cash' alt='click to reset' src='Resources/moneybag.png'/>
-    </figure>
+    <section class="card" id="history">
+        <div class="card-head">
+            <div>
+                <h2>History</h2>
+                <p class="sub" id="histSub">Every spin and deposit this session.</p>
+            </div>
+            <div class="card-actions">
+                <button type="button" class="pill" id="downloadCsv">Download CSV</button>
+                <button type="button" class="pill" id="clearHistory">Clear history</button>
+            </div>
+        </div>
+        <div id="historyTable"></div>
+        <p class="empty" id="histEmpty">No spins yet. Your results show up here, newest first.</p>
+    </section>
+</main>
 
-    <div id='spinCount'>Spin: <span id='spin'>0</span> Win: <span id='win'>0</span> Lose: <span id='lose'>0</span></div>
-</div>
+<div class="scrim" id="scrim" hidden></div>
+<aside class="sheet" id="settings" aria-labelledby="settingsTitle" hidden>
+    <div class="sheet-head">
+        <h2 id="settingsTitle">Table settings</h2>
+        <button type="button" class="pill" id="closeSettings">Done</button>
+    </div>
+    <div class="group">
+        <label for="tableMin">Casino min bet</label>
+        <div class="field money"><span>$</span><input id="tableMin" inputmode="decimal"></div>
+        <label for="tableMax">Casino max bet</label>
+        <div class="field money"><span>$</span><input id="tableMax" inputmode="decimal"></div>
+        <p class="hint">Most Las Vegas roulette tables run $5 to $5,000 on red/black. Every bet, including the ones your strategy makes, stays inside these limits.</p>
+    </div>
+    <div class="group">
+        <label for="startCash">Starting bankroll</label>
+        <div class="field money"><span>$</span><input id="startCash" inputmode="decimal"></div>
+        <label for="addAmt">Add money amount</label>
+        <div class="field money"><span>$</span><input id="addAmt" inputmode="decimal"></div>
+        <p class="hint">Reset puts your bankroll back to this amount.</p>
+    </div>
+    <div class="group">
+        <label class="toggle"><input type="checkbox" id="animate"> <span>Animate the wheel</span></label>
+        <p class="hint">Turn off to run big batches instantly. Space spins, R resets, ← and → pick red or black.</p>
+    </div>
+    <p class="dock-msg" id="settingsMsg" role="status"></p>
+</aside>
 
-
+<script src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="engine.js"></script>
 <script src="Casiono.js"></script>
-<noscript>Please enable JavaScript</noscript>
+<noscript>Casiono needs JavaScript turned on.</noscript>
 </body>
 </html>
